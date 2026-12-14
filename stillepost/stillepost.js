@@ -8,7 +8,7 @@
   const DICKE = { 1: 5, 2: 12, 3: 28 };
   const farbWert = f => typeof f === "string" ? f : (FARBEN[f] || FARBEN[0]);
   // Malzustand, der ein Neuzeichnen der Seite übersteht
-  let malFarbe = MALHILFE.STANDARD, malDicke = 2;
+  let malFarbe = MALHILFE.STANDARD, malDicke = 2, malFuellen = false;
   const VORSCHLAEGE = ["Ein Pinguin verschläft seine eigene Hochzeit", "Oma gewinnt ein Rap-Battle", "Ein Hai macht Yoga am Strand",
     "Der Döner fliegt ins All", "Zwei Tauben streiten sich um ein Croissant", "Ein Einhorn steht im Stau",
     "Mein Mitbewohner kocht Nudeln in der Kaffeemaschine", "Ein Vampir beim Zahnarzt", "Ein Hund macht die Steuererklärung",
@@ -239,20 +239,8 @@
   }
 
   // ---------- Malen ----------
-  function zeichne(ctx, w, h, striche, bisPunkte) {
-    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, w, h);
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    const sx = w / 1000, sy = h / 750; let rest = bisPunkte == null ? Infinity : bisPunkte;
-    for (const s of striche || []) {
-      if (rest <= 0) break;
-      ctx.strokeStyle = farbWert(s.f); ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = (DICKE[s.d] || 5) * sx;
-      const n = Math.min(s.p.length / 2, rest); rest -= n;
-      if (n === 1) { ctx.beginPath(); ctx.arc(s.p[0] * sx, s.p[1] * sy, ctx.lineWidth / 2, 0, 7); ctx.fill(); continue; }
-      ctx.beginPath(); ctx.moveTo(s.p[0] * sx, s.p[1] * sy);
-      for (let i = 1; i < n; i++) ctx.lineTo(s.p[2 * i] * sx, s.p[2 * i + 1] * sy);
-      ctx.stroke();
-    }
-  }
+  // Zeichnen und Füllen: malhilfe.js
+  function zeichne(ctx, w, h, striche, bisPunkte) { MALHILFE.bild(ctx, w, h, striche, s => ({ farbe: farbWert(s.f), breite: DICKE[s.d] || 5 }), bisPunkte); }
   function leinwand(box) {
     const cv = document.createElement("canvas"); box.appendChild(cv);
     const dpr = Math.min(2, window.devicePixelRatio || 1), w = box.clientWidth || 320, h = Math.round(w * 0.75);
@@ -271,7 +259,7 @@
   function malen(box) {
     const cv = leinwand(box), ctx = cv.getContext("2d");
     cv.className = "malen";
-    let aktuell = null;
+    let aktuell = null, tipp = null;
     const punkte = () => entwurf.striche.reduce((a, s) => a + s.p.length / 2, 0);
     const neu = () => zeichne(ctx, cv.width, cv.height, entwurf.striche);
     // Zoom (malhilfe.js): zwei Finger vergrößern und verschieben, ein Finger malt; „Ganzes Bild“ oben rechts
@@ -284,13 +272,16 @@
     } });
     cv.addEventListener("pointerdown", ev => {
       ev.preventDefault();
+      if (zm.gesperrt()) tipp = null;                                       // zweiter Finger: zoomen, nicht füllen
       if (aktuell && ev.isPrimary) { delete aktuell.id; aktuell = null; entwurfSpeichern(); }   // Strich, dessen Loslassen verloren ging
       if (zm.gesperrt() || aktuell) return;
+      if (malFuellen) { tipp = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, p: pos(ev) }; return; }   // gefüllt wird beim Loslassen
       if (punkte() >= P.MAX_PUNKTE) { voll(); return; }
       try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
       aktuell = { f: malFarbe, d: malDicke, p: pos(ev), id: ev.pointerId }; entwurf.striche.push(aktuell); neu();
     });
     cv.addEventListener("pointermove", ev => {
+      if (tipp && ev.pointerId === tipp.id && Math.hypot(ev.clientX - tipp.x, ev.clientY - tipp.y) > 14) tipp = null;
       if (!aktuell || ev.pointerId !== aktuell.id || zm.gesperrt()) return; ev.preventDefault();
       const [x, y] = pos(ev), n = aktuell.p.length;
       if (Math.hypot(x - aktuell.p[n - 2], y - aktuell.p[n - 1]) < 4 / zm.z) return;
@@ -300,11 +291,26 @@
       ctx.strokeStyle = farbWert(aktuell.f); ctx.lineWidth = DICKE[aktuell.d] * sx; ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.beginPath(); ctx.moveTo(aktuell.p[n - 2] * sx, aktuell.p[n - 1] * sy); ctx.lineTo(aktuell.p[n] * sx, aktuell.p[n + 1] * sy); ctx.stroke();
     });
+    cv.addEventListener("pointerup", ev => {
+      if (!tipp || ev.pointerId !== tipp.id) return;
+      const t = tipp; tipp = null;
+      if (zm.gesperrt()) return;
+      if (punkte() >= P.MAX_PUNKTE) { voll(); return; }
+      entwurf.striche.push({ f: malFarbe, d: 0, p: t.p }); entwurfSpeichern(); neu(); aktualisiere();
+    });
+    cv.addEventListener("pointercancel", () => { tipp = null; });
     const ende = ev => { if (aktuell && ev.pointerId === aktuell.id) { delete aktuell.id; aktuell = null; entwurfSpeichern(); aktualisiere(); } };
     cv.addEventListener("pointerup", ende); cv.addEventListener("pointercancel", ende); cv.addEventListener("lostpointercapture", ende);
     const voll = () => { const h = document.getElementById("voll"); if (h) h.hidden = false; };
     MALHILFE.farbenBinden(f => { malFarbe = f; });
-    document.querySelectorAll("[data-dicke]").forEach(b => b.onclick = () => { malDicke = +b.dataset.dicke; document.querySelectorAll("[data-dicke]").forEach(x => x.classList.toggle("an", x === b)); });
+    const werkzeugZeigen = () => {
+      document.querySelectorAll("[data-dicke]").forEach(x => x.classList.toggle("an", !malFuellen && +x.dataset.dicke === malDicke));
+      document.querySelectorAll("[data-fuellen]").forEach(x => { x.classList.toggle("an", malFuellen); x.setAttribute("aria-pressed", malFuellen); });
+      cv.style.cursor = malFuellen ? "cell" : "crosshair";
+    };
+    document.querySelectorAll("[data-dicke]").forEach(b => b.onclick = () => { malDicke = +b.dataset.dicke; malFuellen = false; werkzeugZeigen(); });
+    document.querySelectorAll("[data-fuellen]").forEach(b => b.onclick = () => { malFuellen = !malFuellen; werkzeugZeigen(); });
+    werkzeugZeigen();
     const z = document.getElementById("rueckgaengig"); if (z) z.onclick = () => { entwurf.striche.pop(); entwurfSpeichern(); neu(); aktualisiere(); };
     const l = document.getElementById("loeschen");
     if (l) l.onclick = () => {
@@ -429,7 +435,7 @@
         <div class="malbox" id="malbox"></div>
         <p class="leise klein zoomhinweis">Mit zwei Fingern heranzoomen und verschieben.</p>
         ${MALHILFE.farbKnoepfe(malFarbe)}
-        <div class="werkzeug">${[1, 2, 3].map(d => `<button class="klein ${d === malDicke ? "an" : ""}" data-dicke="${d}">${["Fein", "Mittel", "Dick"][d - 1]}</button>`).join("")}
+        <div class="werkzeug">${[1, 2, 3].map(d => `<button class="klein ${d === malDicke && !malFuellen ? "an" : ""}" data-dicke="${d}">${["Fein", "Mittel", "Dick"][d - 1]}</button>`).join("")}${MALHILFE.fuellKnopf(malFuellen)}
           <button class="klein" id="rueckgaengig">Rückgängig</button><button class="klein" id="loeschen">Alles löschen</button></div>
         <p class="leise klein" id="voll" hidden>Das Bild ist voll. Rückgängig macht wieder Platz.</p>`;
     } else {

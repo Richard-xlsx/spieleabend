@@ -156,5 +156,88 @@
     vv.addEventListener("resize", pruefen); vv.addEventListener("scroll", pruefen);
   }
 
-  window.MALHILFE = { FARBEN, STANDARD, farbKnoepfe, farbenBinden, zoom };
+  // ---------- Bild zeichnen (alle drei Malspiele) ----------
+  // Striche: { f: Farbe, d: Dicke 1..3, p: [x0,y0,x1,y1,…] } in 0..1000 × 0..750.
+  // d: 0 heißt Füllen (Farbeimer) am Punkt p[0], p[1]: füllt die zusammenhängende Fläche gleicher Farbe.
+  // stil(s) liefert { farbe, breite } (breite in 0..1000-Einheiten); bis = nur so viele Punkte (für Animationen).
+  // Füllen braucht die Pixel: Damit das bei jedem Neuzeichnen nicht neu gerechnet wird, merkt sich jede Leinwand
+  // das Bild bis zum letzten Füllen und zeichnet nur die Striche danach neu.
+  const zwischen = new WeakMap();
+  const pruef = (striche, bis) => { let h = bis; for (let i = 0; i <= bis; i++) { const p = striche[i].p; h = (h * 31 + p.length * 7 + (p[0] | 0) + (p[p.length - 1] | 0) * 3 + (striche[i].d | 0)) % 1e9; } return h; };
+  function bild(ctx, w, h, striche, stil, bis) {
+    striche = striche || [];
+    let rest = bis == null ? Infinity : bis;
+    // letztes Füllen, das noch innerhalb von „bis“ liegt
+    let letzte = -1, zaehl = 0;
+    for (let i = 0; i < striche.length; i++) { zaehl += striche[i].p.length / 2; if (zaehl > rest) break; if (striche[i].d === 0) letzte = i; }
+    const cache = zwischen.get(ctx.canvas);
+    let ab = 0;
+    if (letzte >= 0 && cache && cache.w === w && cache.h === h && cache.bis === letzte && cache.pruef === pruef(striche, letzte)) {
+      ctx.putImageData(cache.daten, 0, 0); ab = letzte + 1;
+      for (let i = 0; i < ab; i++) rest -= striche[i].p.length / 2;
+    } else { ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, w, h); }
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const sx = w / 1000, sy = h / 750;
+    for (let i = ab; i < striche.length; i++) {
+      const s = striche[i];
+      if (rest <= 0) break;
+      const st = stil(s);
+      if (s.d === 0) {
+        rest -= 1;
+        fuellen(ctx, w, h, s.p[0] * sx, s.p[1] * sy, st.farbe);
+        if (i === letzte) zwischen.set(ctx.canvas, { w, h, bis: i, pruef: pruef(striche, i), daten: ctx.getImageData(0, 0, w, h) });
+        continue;
+      }
+      ctx.strokeStyle = st.farbe; ctx.fillStyle = st.farbe; ctx.lineWidth = st.breite * sx;
+      const n = Math.min(s.p.length / 2, rest); rest -= n;
+      if (n === 1) { ctx.beginPath(); ctx.arc(s.p[0] * sx, s.p[1] * sy, ctx.lineWidth / 2, 0, 7); ctx.fill(); continue; }
+      ctx.beginPath(); ctx.moveTo(s.p[0] * sx, s.p[1] * sy);
+      for (let k = 1; k < n; k++) ctx.lineTo(s.p[2 * k] * sx, s.p[2 * k + 1] * sy);
+      ctx.stroke();
+    }
+  }
+  // Farbeimer: Fläche um (x, y) mit ähnlicher Farbe füllen. Die Kanten der Linien sind weichgezeichnet (Mischfarben);
+  // darum wird die Fläche danach um 1–2 Pixel unter die Linien erweitert, sonst bliebe ein heller Saum.
+  function fuellen(ctx, w, h, x, y, farbe) {
+    x = Math.floor(x); y = Math.floor(y);
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const bildDaten = ctx.getImageData(0, 0, w, h), d = bildDaten.data;
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(farbe) || [0, "16", "16", "1d"];
+    const fr = parseInt(m[1], 16), fg = parseInt(m[2], 16), fb = parseInt(m[3], 16);
+    const i0 = (y * w + x) * 4, zr = d[i0], zg = d[i0 + 1], zb = d[i0 + 2];
+    if (Math.abs(zr - fr) + Math.abs(zg - fg) + Math.abs(zb - fb) < 12) return;     // ist schon diese Farbe
+    const TOL = 120;
+    const gleich = i => Math.abs(d[i] - zr) + Math.abs(d[i + 1] - zg) + Math.abs(d[i + 2] - zb) <= TOL;
+    const maske = new Uint8Array(w * h);
+    const stapel = [x, y];
+    while (stapel.length) {
+      const sy0 = stapel.pop(); let sx0 = stapel.pop();
+      let p = sy0 * w + sx0;
+      while (sx0 > 0 && !maske[p - 1] && gleich((p - 1) * 4)) { sx0--; p--; }
+      let oben = false, unten = false;
+      for (; sx0 < w && !maske[p] && gleich(p * 4); sx0++, p++) {
+        maske[p] = 1;
+        if (sy0 > 0) { const q = p - w; if (!maske[q] && gleich(q * 4)) { if (!oben) { stapel.push(sx0, sy0 - 1); oben = true; } } else oben = false; }
+        if (sy0 < h - 1) { const q = p + w; if (!maske[q] && gleich(q * 4)) { if (!unten) { stapel.push(sx0, sy0 + 1); unten = true; } } else unten = false; }
+      }
+    }
+    // erweitern: Rand der Fläche um r Pixel nach außen (r wächst mit der Auflösung)
+    const r = w > 1400 ? 2 : 1;
+    let rand = maske;
+    for (let k = 0; k < r; k++) {
+      const neu = rand.slice();
+      for (let yy = 0; yy < h; yy++) for (let xx = 0, p = yy * w; xx < w; xx++, p++) {
+        if (rand[p]) continue;
+        if ((xx > 0 && rand[p - 1]) || (xx < w - 1 && rand[p + 1]) || (yy > 0 && rand[p - w]) || (yy < h - 1 && rand[p + w])) neu[p] = 1;
+      }
+      rand = neu;
+    }
+    for (let p = 0, i = 0; p < rand.length; p++, i += 4) if (rand[p]) { d[i] = fr; d[i + 1] = fg; d[i + 2] = fb; d[i + 3] = 255; }
+    ctx.putImageData(bildDaten, 0, 0);
+  }
+  // Knopf „Füllen“ für die Werkzeugleiste
+  const EIMER = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="vertical-align:-3px;margin-right:4px"><path d="M4 11l7-7 8 8-7 7a2 2 0 0 1-2.8 0L4 13.8a2 2 0 0 1 0-2.8z" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 12h15" stroke="currentColor" stroke-width="1.8"/><path d="M20 15s2 2.4 2 3.6a2 2 0 0 1-4 0c0-1.2 2-3.6 2-3.6z" fill="currentColor"/></svg>`;
+  const fuellKnopf = an => `<button class="klein ${an ? "an" : ""}" data-fuellen="1" aria-pressed="${!!an}">${EIMER}Füllen</button>`;
+
+  window.MALHILFE = { FARBEN, STANDARD, farbKnoepfe, farbenBinden, zoom, bild, fuellen, fuellKnopf };
 })();
