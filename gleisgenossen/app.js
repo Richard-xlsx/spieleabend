@@ -203,6 +203,15 @@ function onlineMelden() {
   if (S) { S.online = liste; geaendert(); }
   else { lobby.online = liste; anAlle({ t: "lobby", lobby, code }); sitzungSichern(); neuZeichnen(); }
 }
+// Umbenennen (✎ neben „du“, siehe abend.js)
+window.SPIELEABEND_NAME = n => {
+  name = n; ls.set("gg2:name" + T, n);
+  if (rolle === "host") {
+    if (lobby) { const ich = lobby.spieler.find(s => s.pid === PID); if (ich) ich.name = n; onlineMelden(); }
+    else if (S && S.spieler[PID]) { S.spieler[PID].name = n; geaendert(); }
+  } else if (rolle === "allein") { if (S && S.spieler[PID]) { S.spieler[PID].name = n; sitzungSichern(); render(); } }
+  else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name }); } catch (e) {} }
+};
 // Ganzen Stand an alle (nach Aktionen, Zielen, Einladungen)
 function geaendert() {
   if (rolle !== "host" || !S) return;

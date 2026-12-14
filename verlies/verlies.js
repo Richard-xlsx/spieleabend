@@ -74,6 +74,12 @@
     if (m.t === "hallo") conns.set(m.pid, c);
     if (!anwenden(V.aktion(S, m.pid, m))) geaendert();
   }
+  // Umbenennen (✎ neben „du“, siehe abend.js): Spielleiter ändert direkt, Mitspieler melden sich mit neuem Namen erneut
+  window.SPIELEABEND_NAME = n => {
+    name = n;
+    if (rolle === "host" && S && S.spieler && S.spieler[PID]) { S.spieler[PID].name = n; geaendert(); }
+    else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name }); } catch (e) {} }
+  };
   function geaendert() {
     S.online = [PID].concat([...conns.keys()]);
     speichernHost();
@@ -395,7 +401,7 @@
     return `<header class="titel"><p class="etikett">Dungeons &amp; Disappointments · Raumcode</p><div class="code">${esc(code)}</div></header>
       ${qr ? `<div class="qr">${qr}</div>` : ""}
       <div class="reihe"><button class="knopf zweit" id="teilen">Link teilen</button><button class="knopf zweit" id="kopieren">Link kopieren</button></div>
-      <div class="karte"><h2>Wähle deine Rolle</h2><p class="leise klein">Zehn Rollen, zwei bis sechs gehen hinab. Neue Fähigkeiten lernt jeder im Talentbaum.</p>${rollenKarten()}
+      <div class="karte"><h2>Wähle deine Rolle</h2><p class="leise klein">Zehn Rollen, zwei bis sechs gehen hinab. Neue Fähigkeiten lernt jeder im Talentbaum.</p><p class="leise klein">Du spielst als <b>${esc(sp(PID).name)}</b><span data-du></span></p>${rollenKarten()}
         ${ohneRolle.length ? `<p class="leise klein">Noch ohne Rolle: ${ohneRolle.map(p => esc(sp(p).name)).join(", ")}${leute.length > V.MAX_HELDEN ? ". Wer keine Rolle hat, schaut zu." : ""}</p>` : ""}</div>
       ${laengeHtml(host)}
       ${schwereHtml(host)}

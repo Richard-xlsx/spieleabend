@@ -4501,6 +4501,12 @@ function lobbySenden() {
   if (phase === "menue") menue("lobby");
 }
 
+// Umbenennen (✎ neben „du“, siehe abend.js)
+window.SPIELEABEND_NAME = n => {
+  name = n;
+  if (modus === "host") lobbySenden();
+  else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name, typ: wahlTyp }); } catch {} }
+};
 function raumErstellen() {
   code = (ABEND && ABEND.neuerRaum()) || Array.from({ length: 4 }, () => ZEICHEN[Math.floor(Math.random() * ZEICHEN.length)]).join("");
   history.replaceState(null, "", "?raum=" + code + (params.get("test") ? "&test=" + params.get("test") : ""));

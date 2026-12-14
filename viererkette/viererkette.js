@@ -85,6 +85,12 @@
     else if (m.t !== "hallo") { try { c.send({ t: "fehler", text: r.fehler }); } catch (e) {} }
     geaendert();
   }
+  // Umbenennen (✎ neben „du“, siehe abend.js): Spielleiter ändert direkt, Mitspieler melden sich mit neuem Namen erneut
+  window.SPIELEABEND_NAME = n => {
+    name = n;
+    if (rolle === "host" && S && S.spieler && S.spieler[PID]) { S.spieler[PID].name = n; geaendert(); }
+    else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name }); } catch (e) {} }
+  };
   function geaendert() {
     S.online = [PID].concat([...conns.keys()]);
     speichernHost();

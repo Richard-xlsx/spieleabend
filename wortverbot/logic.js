@@ -344,49 +344,46 @@
     "|Schatzkarte:Kreuz,Schatz,Pirat,Weg,graben"
   ).split("|").map(z => { const [w, rest] = z.split(":"); return { w: w.trim(), tabu: rest.split(",").map(s => s.trim()) }; });
 
-  // Pantomime: eigene Begriffe, die man gut vorspielen kann (Tätigkeiten, Sport, Berufe, Tiere, Figuren, Szenen), getrennt mit „|“
+  // Pantomime: eigene Begriffe, die man gut vorspielen kann (Tätigkeiten, Sport, Berufe, Tiere, Figuren, Szenen), getrennt mit „|“.
+  // Faustregel: Man sieht sofort eine Bewegung, und das Team kommt auf genau dieses Wort (also nicht „Blinde Kuh“, „Lampenfieber“, „Bauchredner“).
   const PANTOMIME = (
     "Zähne putzen|Haare föhnen|Krawatte binden|Schuhe binden|Fenster putzen|Staubsaugen|Wäsche bügeln|Wäsche aufhängen|Geschirr spülen|" +
-    "Zwiebeln schneiden|Pfannkuchen wenden|Teig kneten|Pizza belegen|Kaffee kochen|Brot schmieren|Ei aufschlagen|Einkaufswagen schieben|" +
-    "Rasen mähen|Blumen gießen|Unkraut jäten|Schnee schippen|Auto waschen|Reifen wechseln|Koffer packen|Bett beziehen|Wecker ausschalten|" +
-    "Verschlafen|Schminken|Rasieren|Nägel lackieren|Duschen|Windeln wechseln|Kinderwagen schieben|Baby in den Schlaf wiegen|Geschenk einpacken|" +
-    "Brief schreiben|Selfie machen|Telefonieren|Nachricht tippen|Fernbedienung suchen|Kerzen auspusten|Luftballon aufblasen|Kaugummiblase|" +
-    "Spaghetti essen|Eis schlecken|Suppe auslöffeln|Mit Stäbchen essen|In eine Zitrone beißen|Scharfes Essen|Heiße Kartoffel|Glühbirne wechseln|" +
-    "Bild aufhängen|Schrank aufbauen|Nagel einschlagen|Wand streichen|Tapezieren|Müll rausbringen|Hund ausführen|Katze streicheln|Fische füttern|" +
-    "Brille putzen|Kontaktlinse suchen|Schlüssel suchen|Tür aufschließen|Kaugummi unterm Schuh|Spinne im Bad|Mücke jagen|Fliege fangen|" +
-    "Niesen|Gähnen|Schnarchen|Schluckauf|Schlafwandeln|Albtraum|Muskelkater|Hexenschuss|Zahnschmerzen|Sonnenbrand|Mückenstich|Gänsehaut|" +
-    "Lampenfieber|Verliebt sein|Langeweile|Ungeduld|Höhenangst|Seekrank|Kopfschmerzen|Frieren|Schwitzen|Kitzeln|Lachkrampf|" +
-    "Bowling|Golf|Tennis|Tischtennis|Boxen|Gewichtheben|Seilspringen|Hula-Hoop|Yoga|Surfen|Skifahren|Snowboarden|Schlittschuhlaufen|Rudern|" +
+    "Zwiebeln schneiden|Pfannkuchen wenden|Teig kneten|Kaffee kochen|Brot schmieren|Ei aufschlagen|Einkaufswagen schieben|Rasen mähen|" +
+    "Blumen gießen|Unkraut jäten|Schnee schippen|Auto waschen|Reifen wechseln|Koffer packen|Bett beziehen|Wecker ausschalten|Schminken|" +
+    "Rasieren|Nägel lackieren|Duschen|Windeln wechseln|Kinderwagen schieben|Baby in den Schlaf wiegen|Geschenk einpacken|" +
+    "Brief schreiben|Selfie machen|Telefonieren|Nachricht tippen|Kerzen auspusten|Luftballon aufblasen|Kaugummiblase|Spaghetti essen|" +
+    "Eis schlecken|Suppe auslöffeln|Mit Stäbchen essen|In eine Zitrone beißen|Scharfes Essen|Heiße Kartoffel|Glühbirne wechseln|" +
+    "Bild aufhängen|Nagel einschlagen|Wand streichen|Müll rausbringen|Hund ausführen|Katze streicheln|Fische füttern|Brille putzen|" +
+    "Schlüssel suchen|Tür aufschließen|Kaugummi unterm Schuh|Mücke jagen|Fliege fangen|Niesen|Gähnen|Schnarchen|Schluckauf|" +
+    "Schlafwandeln|Zahnschmerzen|Verliebt sein|Langeweile|Seekrank|Kopfschmerzen|Frieren|Schwitzen|Kitzeln|Lachkrampf|Bowling|Golf|" +
+    "Tennis|Tischtennis|Boxen|Gewichtheben|Seilspringen|Hula-Hoop|Yoga|Surfen|Skifahren|Snowboarden|Schlittschuhlaufen|Rudern|" +
     "Kanu fahren|Tauchen|Brustschwimmen|Turmspringen|Klettern|Reiten|Fechten|Bogenschießen|Basketball|Volleyball|Elfmeter|Kugelstoßen|" +
-    "Speerwerfen|Hochsprung|Hürdenlauf|Billard|Darts|Angeln|Eishockey|Handstand|Purzelbaum|Radfahren|Rollschuh fahren|Skateboard fahren|" +
-    "Trampolin springen|Limbo|Tauziehen|Sackhüpfen|Eierlauf|Schneeballschlacht|Schneemann bauen|Sandburg bauen|Drachen steigen lassen|" +
-    "Wandern|Joggen|Liegestütze|Kopfball|Curling|Minigolf|Federball|Bungee-Sprung|Fallschirmspringen|Wasserski|Rodeo|" +
-    "Friseur|Zahnarzt|Feuerwehrmann|Verkehrspolizist|Dirigent|Pilot|Kellner|Koch|Maler|Bauarbeiter|Gärtner|Fotograf|Zauberer|Clown|Bäcker|" +
-    "Fischer|Holzfäller|Schornsteinfeger|Postbote|Taxifahrer|Busfahrer|Chirurg|Tierarzt|Bademeister|Schiedsrichter|Ballerina|DJ|Rockstar|" +
-    "Opernsängerin|Bodybuilder|Model auf dem Laufsteg|Astronaut|Detektiv|Kassiererin|Straßenmusiker|Wahrsagerin|Jongleur|Seiltänzerin|" +
-    "Dompteur|Bauchredner|Imker|Butler|Nachrichtensprecher|Barkeeper|Einweiser am Flughafen|Melken|" +
-    "Affe|Elefant|Pinguin|Känguru|Giraffe|Krokodil|Schlange|Hase|Frosch|Huhn|Kuh|Pferd|Esel|Schwein|Gorilla|Bär|Eichhörnchen|Specht|" +
-    "Flamingo|Krake|Robbe|Hai|Schmetterling|Raupe|Spinne|Schnecke|Biene|Fledermaus|Eule|Truthahn|Delfin|Löwe|Faultier|Kamel|Igel|Maulwurf|" +
-    "Storch|Krebs|Papagei|Pfau|Seepferdchen|Qualle|Dinosaurier|Hund|Katze|" +
-    "Gitarre spielen|Schlagzeug spielen|Klavier spielen|Geige spielen|Trompete spielen|Harfe spielen|Akkordeon spielen|Triangel|Querflöte|" +
-    "Kontrabass|Dudelsack|Luftgitarre|Karaoke|Mundharmonika|" +
-    "Roboter|Zombie|Vampir|Mumie|Gespenst|Hexe auf dem Besen|Superheld|Marionette|Statue|Ritter|Pirat|Cowboy|Meerjungfrau|Riese|Zwerg|" +
-    "Drache|Einhorn|Werwolf|Hase aus dem Hut|Prinzessin auf der Erbse|Dornröschen|Rotkäppchen|Froschkönig|Rapunzel|Aschenputtel|Pinocchio|" +
-    "Weihnachtsmann|Osterhase|Außerirdischer|Geist aus der Flasche|" +
-    "Achterbahn|Karussell|Autoscooter|Riesenrad|Geisterbahn|Heiratsantrag|Hochzeitstanz|Kindergeburtstag|Stau|Einparken|Tanken|" +
-    "Turbulenzen|Bus verpassen|Im Aufzug stecken|Auf Glatteis ausrutschen|Stromausfall|Die Tür klemmt|Zelt aufbauen|Lagerfeuer|" +
-    "Marshmallows grillen|Grillen|Picknick|Sonnenbaden|Eincremen|Schatzsuche|Verstecken spielen|Blinde Kuh|Seifenblasen|Papierflieger|" +
-    "Kartenhaus bauen|Puzzle legen|Schach spielen|Würfeln|Rubbellos|Kino mit Popcorn|Gruselfilm|Shoppen|Kleider anprobieren|Rolltreppe|" +
-    "Drehtür|Unsichtbare Wand|Gegen den Wind laufen|Moonwalk|Breakdance|Tango|Walzer|Polonaise|Bauchtanz|Cocktail mixen|Sekt öffnen|" +
-    "Bier zapfen|Anstoßen|Weinprobe|Hypnose|Meditation|Massage|" +
-    "Weihnachtsbaum schmücken|Plätzchen backen|Schlitten fahren|Rentier|Lichterkette entwirren|Glühwein trinken|Adventskranz anzünden|" +
-    "Eisstockschießen|Silvesterrakete|Wunderkerze|Schneeengel|Kamin anzünden|Geschenke auspacken|Ostereier suchen|Ostereier bemalen|" +
-    "Kürbis schnitzen|Laternenumzug|Kamelle werfen|Konfetti werfen|Torte ins Gesicht|" +
-    "Regenschirm|Fernglas|Taschenlampe|Bohrmaschine|Kettensäge|Leiter|Schubkarre|Fegen|Nähmaschine|Stricken|Lasso|Lupe|Kopfhörer|VR-Brille|" +
-    "Spiegel|Rucksack|Hängematte|Schaukel|Wippe|Rutsche|Fliegenklatsche|Fahrradpumpe|Korkenzieher|Dosenöffner|Zahnseide|Mikroskop|Bagger|" +
-    "Presslufthammer|Rasensprenger|Feuerlöscher|Wasserpistole|Jo-Jo|Bumerang|Frisbee|Schnorchel"
+    "Speerwerfen|Hochsprung|Hürdenlauf|Billard|Darts|Angeln|Eishockey|Handstand|Purzelbaum|Radfahren|Rollschuh fahren|" +
+    "Skateboard fahren|Trampolin springen|Limbo|Tauziehen|Sackhüpfen|Eierlauf|Schneeballschlacht|Schneemann bauen|Sandburg bauen|" +
+    "Drachen steigen lassen|Wandern|Joggen|Liegestütze|Kopfball|Minigolf|Federball|Bungee-Sprung|Fallschirmspringen|Friseur|Zahnarzt|" +
+    "Feuerwehrmann|Verkehrspolizist|Dirigent|Pilot|Kellner|Koch|Maler|Bauarbeiter|Fotograf|Zauberer|Clown|Holzfäller|Chirurg|" +
+    "Schiedsrichter|Ballerina|DJ|Rockstar|Bodybuilder|Model auf dem Laufsteg|Astronaut|Detektiv|Kassiererin|Wahrsagerin|Jongleur|" +
+    "Seiltänzerin|Dompteur|Barkeeper|Affe|Elefant|Pinguin|Känguru|Giraffe|Krokodil|Schlange|Hase|Frosch|Huhn|Kuh|Pferd|Esel|Schwein|" +
+    "Gorilla|Bär|Eichhörnchen|Specht|Flamingo|Robbe|Hai|Schmetterling|Raupe|Spinne|Schnecke|Biene|Fledermaus|Eule|Delfin|Löwe|Faultier|" +
+    "Kamel|Papagei|Pfau|Dinosaurier|Hund|Katze|Gitarre spielen|Schlagzeug spielen|Klavier spielen|Geige spielen|Trompete spielen|" +
+    "Harfe spielen|Akkordeon spielen|Triangel|Querflöte|Luftgitarre|Karaoke|Mundharmonika|Roboter|Zombie|Vampir|Mumie|Gespenst|" +
+    "Hexe auf dem Besen|Superheld|Marionette|Statue|Ritter|Pirat|Cowboy|Meerjungfrau|Riese|Zwerg|Drache|Einhorn|Werwolf|" +
+    "Hase aus dem Hut|Rapunzel|Pinocchio|Weihnachtsmann|Osterhase|Außerirdischer|Achterbahn|Karussell|Autoscooter|Riesenrad|" +
+    "Heiratsantrag|Einparken|Tanken|Bus verpassen|Auf Glatteis ausrutschen|Zelt aufbauen|Lagerfeuer|Marshmallows grillen|Grillen|" +
+    "Picknick|Sonnenbaden|Eincremen|Seifenblasen|Papierflieger|Kartenhaus bauen|Puzzle legen|Schach spielen|Würfeln|" +
+    "Kleider anprobieren|Drehtür|Unsichtbare Wand|Gegen den Wind laufen|Moonwalk|Breakdance|Tango|Walzer|Bauchtanz|Cocktail mixen|" +
+    "Sekt öffnen|Bier zapfen|Anstoßen|Meditation|Massage|Weihnachtsbaum schmücken|Plätzchen backen|Schlitten fahren|" +
+    "Lichterkette entwirren|Silvesterrakete|Wunderkerze|Schneeengel|Geschenke auspacken|Ostereier suchen|Ostereier bemalen|" +
+    "Kürbis schnitzen|Konfetti werfen|Torte ins Gesicht|Regenschirm|Fernglas|Taschenlampe|Bohrmaschine|Kettensäge|Schubkarre|Fegen|" +
+    "Stricken|Lasso|Lupe|Kopfhörer|Spiegel|Hängematte|Schaukel|Rutsche|Fliegenklatsche|Fahrradpumpe|Korkenzieher|Zahnseide|" +
+    "Presslufthammer|Rasensprenger|Feuerlöscher|Wasserpistole|Jo-Jo|Bumerang|Frisbee|Autofahren|Motorrad fahren|Tanzen|Winken|Weinen|" +
+    "Schlafen|Umarmen|Fußball spielen|Nase putzen|Haare kämmen|Socken anziehen|Kartoffeln schälen|Holz hacken|Banane schälen|" +
+    "Popcorn essen|Pizza essen|Hamburger essen|Kaugummi kauen|Treppe steigen|Hände waschen|Taxi rufen|Schwimmen|Klatschen|" +
+    "Schmetterling fangen|Kuh melken|Ball jonglieren|Zeitung lesen|Buch lesen|Fotos machen|Wasser trinken|Hampelmann"
   ).split("|").map(w => ({ w: w.trim(), tabu: [] }));
 
+  // Zum Zeichnen ungeeignet (Gefühle, Abstraktes, Geräusche, Wörter mit Ziffern oder Schrift): kommen nur beim Erklären dran
+  const NICHT_ZEICHNEN = new Set("Liebe|Freund|Nachbar|Verstecken|Marathon|Schluckauf|Gähnen|Niesen|Kitzeln|Schnarchen|Angst|Langeweile|Hunger|Durst|Müdigkeit|Muskelkater|Gänsehaut|Kopfschmerzen|Ohrwurm|Passwort|Zeitreise|Spion|Wahl|Hausarbeit|Aufräumen|Witz|Geheimnis|Lüge|Überraschung|Ausrede|Wette|Rekord|Glück|Pech|Zufall|Traum|Albtraum|Erinnerung|Hobby|Sammeln|Zeitumstellung|Mittagspause|Feierabend|Wochenende|Montag|Erzieherin|Journalist|Architekt|Trainer|Zuschauer|Geschwister|Haustier|Konfirmation|Flitterwochen|Verlobung|Muttertag|Jetlag|Kunstwerk|Spieleabend|Weinprobe|Rezept|Lieferdienst|Diät|Überweisung|Rabatt|Schlussverkauf|Vorstellungsgespräch|Chef|Videokonferenz|Überstunden|Rente|Mathe|Pause|Abitur|Nachhilfe|Streaming|Spam|Virus|Horoskop|Freitag der Dreizehnte|Pupsen|Zungenbrecher|Flüstern|Pfeifen|Lampenfieber|Heimweh|Eifersucht|Stolz|Schadenfreude|Vorfreude|Geduld|Chaos|Pünktlichkeit|Frühjahrsputz|Enkel|Junggesellenabschied|Scheidung|Steuererklärung|Bewerbung|Kollege|Homeoffice|Urlaubsantrag|Ruhestand|Klassenfahrt|Diktat|Podcast|Influencer|Update|Krimi|Märchen|Sternzeichen|Aberglaube|Rülpsen|Schreien|Fernweh|Wut|Peinlich|Neugier|Ordnung|Verspätung|Fan|Bestseller|Hörbuch|Gedicht|Rätsel|Zauberwort|Abrakadabra|Fluch|Vegetarier|Mülltrennung|Kochkurs|Nachrichten|Werbung|Quizshow|Talkshow|Premiere|Paparazzi|Hollywood|Notruf|Zeugnis|Hausaufgaben|Wunschzettel|Einkaufsliste|Tagebuch|Wetterbericht|Atlantis|Steinzeit|Herkules|Familie|Opa|Oma|Fast Food|Kaffeepause|Fernsehserie|Kochshow|Ruhestand|Sudoku".split("|"));
   const ZEITEN = [60, 90, 120];
   const DURCHGAENGE = [1, 2];
   const ARTEN = ["erklaeren", "zeichnen", "pantomime"];
@@ -451,8 +448,9 @@
   function karteZiehen(S) {
     const liste = vorrat(S.art), n = stapelName(S.art);
     if (!Array.isArray(S[n])) S[n] = [];
-    let frei = liste.map((_, i) => i).filter(i => !S[n].includes(i));
-    if (!frei.length) { S[n] = []; frei = liste.map((_, i) => i); }
+    const passt = i => S.art !== "zeichnen" || !NICHT_ZEICHNEN.has(liste[i].w);
+    let frei = liste.map((_, i) => i).filter(i => passt(i) && !S[n].includes(i));
+    if (!frei.length) { S[n] = S[n].filter(i => !passt(i)); frei = liste.map((_, i) => i).filter(passt); }
     const i = frei[Math.floor(Math.random() * frei.length)];
     S[n].push(i); S.karte = i; S.k += 1;
   }

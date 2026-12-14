@@ -120,6 +120,8 @@
     verbunden = false;
     const p = peer = new Peer(PREFIX + code, window.SPIELEABEND_PEER ? window.SPIELEABEND_PEER() : { debug: 0 });
     p.on("open", () => { if (p !== peer) return; verbunden = true; senden(); });
+    clearInterval(oeffneLeiter.puls);
+    oeffneLeiter.puls = setInterval(() => { if (p === peer) anAlle({ t: "puls" }); }, 4000);   // Lebenszeichen: Mitspieler merken so, wenn die Leitung tot ist
     p.on("connection", c => {
       c.on("data", m => {
         if (!m || !m.pid) return;
@@ -166,12 +168,14 @@
     const c = peer.connect(PREFIX + code, { serialization: "json", reliable: true });
     c.on("open", () => {
       if (t !== token) { try { c.close(); } catch (e) {} return; }
-      hostConn = c; verbunden = true;
+      hostConn = c; verbunden = true; zuletzt = Date.now();
       c.send({ t: "hallo", pid: PID, name: A.name() });
       melden();
     });
     c.on("data", m => {
       if (!m) return;
+      zuletzt = Date.now();
+      if (m.t === "puls") { pulsGesehen = true; return; }
       if (m.t === "stand") {
         const vorher = stand;
         stand = m.s;
@@ -188,7 +192,29 @@
     c.on("error", () => {});
     retry = setTimeout(() => { if (t === token && hostConn !== c) { try { c.close(); } catch (e) {} nochmal(); } }, window.SPIELEABEND_WARTEN || 12000);
   }
-  function nochmal() { token++; clearTimeout(retry); retry = setTimeout(verbinde, 2500); }
+  function nochmal(sofort) { token++; clearTimeout(retry); retry = setTimeout(verbinde, sofort ? 50 : 2500); }
+  // Tote Leitung erkennen: Handy war gesperrt oder in einer anderen App (WhatsApp …). Dann sofort neu verbinden,
+  // statt zu warten, bis das Handy es selbst merkt. Erst aktiv, wenn der Abendleiter Lebenszeichen schickt (neue Version).
+  let zuletzt = 0, pulsGesehen = false;
+  function frisch(warum) {
+    if (!code || beendet) return;
+    if (leiter) {
+      if (!peer || peer.destroyed) oeffneLeiter();
+      else if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
+      return;
+    }
+    if (!peer || peer.destroyed) { oeffneGast(); return; }
+    if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} return; }   // „open“ ruft danach verbinde()
+    const still = Date.now() - zuletzt;
+    if (warum === "puls" && !hostConn) return;                               // Verbindungsversuch läuft schon
+    if (hostConn && hostConn.open && (still < (warum === "sichtbar" ? 6000 : 13000) || (!pulsGesehen && warum !== "sichtbar"))) return;
+    if (hostConn) { const alt = hostConn; hostConn = null; verbunden = false; try { alt.close(); } catch (e) {} melden(); }
+    nochmal(true);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(() => frisch("sichtbar"), 300); });
+  window.addEventListener("pageshow", e => { if (e.persisted) frisch("sichtbar"); });
+  window.addEventListener("online", () => frisch("sichtbar"));
+  setInterval(() => { if (document.visibilityState === "visible") frisch("puls"); }, 3000);
   // Dorthin springen, wo der Abendleiter gerade ist
   function folgen() {
     if (!stand || leiter) return;
@@ -247,6 +273,66 @@
     }, true);
     const los = () => { umbenennen(); new MutationObserver(umbenennen).observe(document.body, { childList: true, subtree: true }); };
     if (document.body) los(); else document.addEventListener("DOMContentLoaded", los);
+  }
+
+  // ---------- Umbenennen ----------
+  // Neben jedem „du“ (Startseite und Spiel-Lobbys) steht ein ✎. Das Spiel meldet über window.SPIELEABEND_NAME(n),
+  // wie es den neuen Namen an seinen Spielleiter weitergibt; der Abend erfährt ihn über nameGeaendert().
+  function neuerName() {
+    const alt = A.name();
+    const ein = window.prompt("Wie möchtest du heißen?", alt);
+    if (ein == null) return;
+    const n = String(ein).trim().slice(0, 20);
+    if (!n || n === alt) return;
+    ls.set("slf:name", n);
+    nameGeaendert();
+    if (typeof window.SPIELEABEND_NAME === "function") { try { window.SPIELEABEND_NAME(n); } catch (e) { console.error(e); } }
+    melden();
+  }
+  A.umbenennen = neuerName;
+  function stifte() {
+    if (SPIEL && typeof window.SPIELEABEND_NAME !== "function") return;
+    document.querySelectorAll("small, [data-du]").forEach(el => {
+      if (!el.hasAttribute("data-du") && !/^\(?du\)?$/.test(el.textContent.trim())) return;
+      const an = el.closest("button") || el;                       // „du“ in einem Knopf: Stift dahinter
+      if (an.nextElementSibling && an.nextElementSibling.classList.contains("abend-stift")) return;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "abend-stift"; b.textContent = "✎";
+      b.title = "Namen ändern"; b.setAttribute("aria-label", "Namen ändern");
+      b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); neuerName(); });
+      an.after(b);
+    });
+  }
+  {
+    const css = document.createElement("style");
+    css.textContent = `.abend-stift{background:none;border:0;color:inherit;font:inherit;font-size:.95em;line-height:1;padding:2px 6px;margin-left:2px;cursor:pointer;opacity:.75;vertical-align:baseline;min-height:0;min-width:0;width:auto;box-shadow:none}.abend-stift:hover,.abend-stift:focus-visible{opacity:1}li:has(> button + .abend-stift){display:flex;align-items:center}li:has(> button + .abend-stift) > button:first-child{flex:1;min-width:0}`;
+    document.head.appendChild(css);
+    let geplant = false;
+    const beobachten = () => { stifte(); new MutationObserver(() => { if (geplant) return; geplant = true; requestAnimationFrame(() => { geplant = false; stifte(); }); }).observe(document.body, { childList: true, subtree: true }); };
+    if (document.body) beobachten(); else document.addEventListener("DOMContentLoaded", beobachten);
+  }
+
+  // ---------- Neu laden in der Homescreen-App ----------
+  // Vom Homescreen gestartet gibt es keine Adressleiste und kein Neuladen. Ein kleiner ⟳-Knopf hilft, wenn etwas hängt
+  // oder eine neue Version da ist. Die Spiele merken sich ihren Stand und machen nach dem Neuladen dort weiter.
+  const homescreen = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || params.get("homescreen") === "1";
+  if (homescreen) {
+    const css = document.createElement("style");
+    css.textContent = `.abend-neu{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);right:calc(env(safe-area-inset-right,0px) + 6px);z-index:2147483000;width:34px;height:34px;min-height:0;min-width:0;padding:0;border-radius:50%;border:1px solid rgba(128,128,128,.35);background:rgba(255,255,255,.55);color:#333;font:600 18px/1 system-ui,sans-serif;opacity:.55;box-shadow:none;cursor:pointer;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}.abend-neu:active,.abend-neu:hover{opacity:1}`;
+    document.head.appendChild(css);
+    const hin = () => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "abend-neu"; b.textContent = "⟳";
+      b.title = "Neu laden"; b.setAttribute("aria-label", "Seite neu laden");
+      b.addEventListener("click", e => {
+        e.preventDefault(); e.stopPropagation();
+        const u = new URL(location.href); u.searchParams.set("neu", Date.now().toString(36));   // am Zwischenspeicher vorbei
+        try { if (peer) peer.destroy(); } catch (x) {}
+        location.replace(u.href);
+      });
+      document.body.appendChild(b);
+    };
+    if (document.body) hin(); else document.addEventListener("DOMContentLoaded", hin);
   }
 
   if (code) {

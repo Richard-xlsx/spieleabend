@@ -68,6 +68,12 @@
     S = L.aktion(S, m.pid, m);
     geaendert();
   }
+  // Umbenennen (✎ neben „du“, siehe abend.js): Spielleiter ändert direkt, Mitspieler melden sich mit neuem Namen erneut
+  window.SPIELEABEND_NAME = n => {
+    name = n;
+    if (rolle === "host" && S && S.spieler && S.spieler[PID]) { S.spieler[PID].name = n; geaendert(); }
+    else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name, runde: S ? S.runde : 0, werte: meineWerte }); } catch (e) {} }
+  };
   function geaendert() {
     S.online = [PID].concat([...conns.keys()]);
     speichernHost();
@@ -279,15 +285,17 @@
   }
   function bildschirmBewerten() {
     const vorschau = L.auswerten(S), pids = S.reihenfolge.filter(p => S.spieler[p]);
-    const veto = (S.bewertung && S.bewertung.veto) || {}, herz = (S.bewertung && S.bewertung.herz) || {};
+    const veto = (S.bewertung && S.bewertung.veto) || {}, halb = (S.bewertung && S.bewertung.halb) || {}, herz = (S.bewertung && S.bewertung.herz) || {};
     return `<header class="titel"><p class="etikett">Runde ${S.runde} · Buchstabe ${esc(S.buchstabe)}</p><h2>Auswertung</h2>
-        <p class="leise klein">👎 bei Quatsch-Antworten. Lehnt die Mehrheit ab, gibt es 0 Punkte. ♥ für deine Lieblingsantwort je Kategorie: Die meisten Herzen geben +5.</p></header>
+        <p class="leise klein">👎 bei Quatsch: Lehnt die Mehrheit ab, gibt es 0 Punkte. ½ bei „naja“: Sind die meisten mit 👎 oder ½ dagegen, gibt es die halben Punkte. Fast gleiche Antworten (Tippfehler, Zusätze) zählen wie doppelte. ♥ für deine Lieblingsantwort je Kategorie: Die meisten Herzen geben +5.</p></header>
       ${S.kategorien.map((k, i) => `<div class="karte"><h2>${esc(k)}</h2><ul class="antworten">${pids.map(p => {
-        const d = vorschau.det[p][i], ich = p === PID, v = (veto[p + "|" + i] || []).includes(PID), h = herz[PID + "|" + i] === p;
-        const marke = d.grund === "falscher Buchstabe" ? `<span class="marke">kein ${esc(S.buchstabe)}</span>` : d.doppelt ? `<span class="marke">doppelt</span>` : "";
+        const d = vorschau.det[p][i], ich = p === PID, v = (veto[p + "|" + i] || []).includes(PID), hb = (halb[p + "|" + i] || []).includes(PID), h = herz[PID + "|" + i] === p;
+        const marke = (d.grund === "falscher Buchstabe" ? `<span class="marke">kein ${esc(S.buchstabe)}</span>`
+          : d.aehnlich && d.aehnlich.length ? `<span class="marke">ähnlich wie ${d.aehnlich.map(q => esc(sp(q).name)).join(", ")}</span>` : d.doppelt ? `<span class="marke">doppelt</span>` : "")
+          + (d.halbiert ? `<span class="marke">halbiert</span>` : "");
         return `<li class="${d.gueltig ? "" : "aus"}"><div class="zeile1"><b>${esc(sp(p).name)}</b>${marke}<span class="pkt">${d.punkte + d.bonus ? "+" + (d.punkte + d.bonus) : "0"}</span></div>
           <div class="text">${d.text ? esc(d.text) : "<i>leer</i>"}</div>
-          ${ich || !d.text ? "" : `<div class="knoepfe"><button class="klein ${v ? "an" : ""}" data-veto="${p}|${i}">👎 ${d.veto || ""}</button><button class="klein ${h ? "an" : ""}" data-herz="${p}|${i}">♥ ${d.herz || ""}</button></div>`}</li>`;
+          ${ich || !d.text ? "" : `<div class="knoepfe"><button class="klein ${v ? "an" : ""}" data-veto="${p}|${i}" aria-label="Ablehnen">👎 ${d.veto || ""}</button><button class="klein ${hb ? "an" : ""}" data-halb="${p}|${i}" aria-label="Halbieren">½ ${d.halb || ""}</button><button class="klein ${h ? "an" : ""}" data-herz="${p}|${i}">♥ ${d.herz || ""}</button></div>`}</li>`;
       }).join("")}</ul></div>`).join("")}
       ${rolle === "host" ? `<div class="unten"><button class="knopf" id="weiter">Runde abschließen</button></div>` : `<p class="leise mitte">${esc(sp(S.host).name)} schließt die Runde ab, wenn alle bewertet haben.</p>`}`;
   }
@@ -330,6 +338,7 @@
       aktualisiere();
     });
     document.querySelectorAll("[data-veto]").forEach(b => b.onclick = () => { const [z, k] = b.dataset.veto.split("|"); tun({ t: "veto", ziel: z, k: +k }); });
+    document.querySelectorAll("[data-halb]").forEach(b => b.onclick = () => { const [z, k] = b.dataset.halb.split("|"); tun({ t: "halb", ziel: z, k: +k }); });
     document.querySelectorAll("[data-herz]").forEach(b => b.onclick = () => { const [z, k] = b.dataset.herz.split("|"); tun({ t: "herz", ziel: z, k: +k }); });
   }
   function kopieren() {

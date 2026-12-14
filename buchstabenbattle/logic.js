@@ -83,13 +83,15 @@
         break;
       }
       case "veto":
+      case "halb":
       case "herz": {
         if (s.phase !== "bewerten" || m.ziel === pid || !s.spieler[m.ziel] || !(m.k >= 0 && m.k < s.kategorien.length)) return s0;
         const b = s.bewertung;
-        if (m.t === "veto") {
-          const key = m.ziel + "|" + m.k;
-          b.veto = b.veto || {}; const l = b.veto[key] || [];
-          b.veto[key] = l.includes(pid) ? l.filter(x => x !== pid) : l.concat(pid);
+        if (m.t === "veto" || m.t === "halb") {         // 👎 und ½ schließen sich aus: wer eins drückt, nimmt das andere zurück
+          const key = m.ziel + "|" + m.k, art = m.t, sonst = art === "veto" ? "halb" : "veto";
+          b[art] = b[art] || {}; const l = b[art][key] || [];
+          b[art][key] = l.includes(pid) ? l.filter(x => x !== pid) : l.concat(pid);
+          if (b[sonst] && b[sonst][key]) b[sonst][key] = b[sonst][key].filter(x => x !== pid);
         } else {
           b.herz = b.herz || {}; const key = pid + "|" + m.k;     // ein Herz pro Kategorie und Spieler
           b.herz[key] = b.herz[key] === m.ziel ? null : m.ziel;
@@ -133,41 +135,88 @@
       .replace(/[^a-z0-9]+/g, " ").trim();
   }
 
-  // Punkte: gültig und allein in der Kategorie 20, gültig und einzigartig 10, doppelt 5, sonst 0.
-  // Ungültig: leer, falscher Anfangsbuchstabe oder Mehrheit der anderen Spieler dagegen. Lieblingsantwort (meiste Herzen) +5.
+  // Ähnliche Antworten zählen wie doppelte: Tippfehler („Rolls Royce“/„Rolls Roice“), andere Leerzeichen
+  // („Hot Dog“/„Hotdog“), Artikel („Der Pate“/„Pate“) oder Zusätze („Arzt“/„Arzt A“).
+  const ARTIKEL = new Set(["der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "the", "a", "an", "le", "la", "il"]);
+  function abstand(a, b, max) {                     // Levenshtein, bricht ab, sobald es mehr als max wird
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let vor = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const akt = [i]; let min = i;
+      for (let j = 1; j <= b.length; j++) {
+        akt[j] = Math.min(vor[j] + 1, akt[j - 1] + 1, vor[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (akt[j] < min) min = akt[j];
+      }
+      if (min > max) return max + 1;
+      vor = akt;
+    }
+    return vor[b.length];
+  }
+  const erlaubt = n => (n >= 9 ? 2 : n >= 5 ? 1 : 0);   // so viele Tippfehler gehen noch als „gleich“ durch
+  const VOKAL = /[aeiou]/;
+  function nurVokalTausch(a, b) {                    // Hamburg/Homburg, Rind/Rand: andere Wörter, kein Tippfehler
+    if (a.length !== b.length) return false;
+    const d = [...a].map((c, i) => i).filter(i => a[i] !== b[i]);
+    return d.length > 0 && d.every(i => VOKAL.test(a[i]) && VOKAL.test(b[i]));
+  }
+  const fastGleich = (a, b) => a === b || (!nurVokalTausch(a, b) && abstand(a, b, erlaubt(Math.min(a.length, b.length))) <= erlaubt(Math.min(a.length, b.length)));
+  // Klang statt Schreibweise: Elephant = Elefant, Royce = Roice, Schmitt = Schmidt
+  const klang = w => w.replace(/ph/g, "f").replace(/th/g, "t").replace(/ck/g, "k").replace(/dt$/, "t").replace(/tz/g, "z")
+    .replace(/y/g, "i").replace(/ie/g, "i").replace(/([a-z])\1+/g, "$1").replace(/(?<=.)h(?![aeiou])/g, "");
+  function woerter(n) { const w = n.split(" ").filter(Boolean).map(klang); const ohne = w.filter(x => !ARTIKEL.has(x)); return ohne.length ? ohne : w; }
+  function aehnlich(a, b) {                          // a, b: schon mit norm() bearbeitet
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const wa = woerter(a), wb = woerter(b);
+    if (fastGleich(wa.join(""), wb.join(""))) return true;
+    // Alle Wörter der kürzeren Antwort stecken (fast) gleich in der längeren
+    const [kurz, lang] = wa.join("").length <= wb.join("").length ? [wa, wb] : [wb, wa];
+    const kern = kurz.filter(w => w.length >= 2);
+    if (!kern.length || kern.join("").length < 3) return false;
+    return kern.every(w => lang.some(x => fastGleich(w, x)));
+  }
+
+  // Punkte: gültig und allein in der Kategorie 20, gültig und einzigartig 10, doppelt oder ähnlich 5, sonst 0.
+  // Ungültig: leer, falscher Anfangsbuchstabe oder Mehrheit der anderen Spieler mit 👎 dagegen.
+  // Halbiert (aufgerundet): Mehrheit der anderen mit 👎 oder ½ zusammen. Lieblingsantwort (meiste Herzen) +5.
   function auswerten(s) {
     const pids = s.reihenfolge.filter(p => s.spieler[p]);
     const andere = Math.max(1, pids.length - 1);
-    const veto = (s.bewertung && s.bewertung.veto) || {}, herz = (s.bewertung && s.bewertung.herz) || {};
+    const b = s.bewertung || {}, veto = b.veto || {}, halb = b.halb || {}, herz = b.herz || {};
     const det = {}, summe = {};
     pids.forEach(p => { det[p] = []; summe[p] = 0; });
     s.kategorien.forEach((_, k) => {
       const zeilen = pids.map(p => {
         const text = String(((s.antworten[p] || [])[k]) || "").trim();
         const v = (veto[p + "|" + k] || []).filter(x => x !== p).length;
+        const h = (halb[p + "|" + k] || []).filter(x => x !== p).length;
         let grund = "";
         if (!text) grund = "leer";
         else if (ersterBuchstabe(text) !== s.buchstabe) grund = "falscher Buchstabe";
         else if (v * 2 > andere) grund = "abgelehnt";
-        return { p, text, n: norm(text), gueltig: !grund, grund, veto: v };
+        return { p, text, n: norm(text), gueltig: !grund, grund, veto: v, halb: h, halbiert: !grund && (v + h) * 2 > andere };
       });
       const gueltig = zeilen.filter(z => z.gueltig);
       const herzen = {};
       for (const key in herz) { const [von, kk] = key.split("|"); if (+kk === k && herz[key] && von !== herz[key]) herzen[herz[key]] = (herzen[herz[key]] || 0) + 1; }
       const maxHerz = Math.max(0, ...gueltig.map(z => herzen[z.p] || 0));
       zeilen.forEach(z => {
-        let pkt = 0, doppelt = false;
+        let pkt = 0, doppelt = false, wie = [];
         if (z.gueltig) {
-          doppelt = gueltig.some(o => o !== z && o.n === z.n);
+          const gleich = gueltig.filter(o => o !== z && o.n === z.n);
+          const fast = gueltig.filter(o => o !== z && o.n !== z.n && aehnlich(o.n, z.n));
+          doppelt = gleich.length > 0 || fast.length > 0;
+          wie = fast.map(o => o.p);
           pkt = gueltig.length === 1 ? 20 : doppelt ? 5 : 10;
+          if (z.halbiert) pkt = Math.ceil(pkt / 2);
         }
         const h = herzen[z.p] || 0, bonus = z.gueltig && maxHerz > 0 && h === maxHerz ? 5 : 0;
-        det[z.p][k] = { text: z.text, gueltig: z.gueltig, grund: z.grund, doppelt, punkte: pkt, herz: h, bonus };
+        det[z.p][k] = { text: z.text, gueltig: z.gueltig, grund: z.grund, doppelt, aehnlich: wie, halbiert: z.gueltig && z.halbiert, veto: z.veto, halb: z.halb, punkte: pkt, herz: h, bonus };
         summe[z.p] += pkt + bonus;
       });
     });
     return { runde: s.runde, buchstabe: s.buchstabe, det, summe };
   }
 
-  window.SLF = { KATEGORIEN, POOL, ANZAHL, kategorienZiehen, BUCHSTABEN, STOPP_SEKUNDEN, neu, aktion, tick, auswerten, norm, ersterBuchstabe };
+  window.SLF = { KATEGORIEN, POOL, ANZAHL, kategorienZiehen, BUCHSTABEN, STOPP_SEKUNDEN, neu, aktion, tick, auswerten, norm, ersterBuchstabe, aehnlich };
 })();
