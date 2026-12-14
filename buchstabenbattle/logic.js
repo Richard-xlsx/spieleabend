@@ -14,7 +14,7 @@
   function neu(code, hostPid, hostName, einst) {
     einst = einst || {};
     return {
-      v: 1, code, epoch: 0, host: hostPid, phase: "lobby",
+      v: 1, code, epoch: 0, host: hostPid, phase: "lobby", spielNr: 1,
       runde: 0, runden: einst.runden || 5, rundenzeit: einst.rundenzeit || 180,
       kategorien: [], katBenutzt: [], buchstabe: null, benutzt: [],
       spieler: { [hostPid]: { name: hostName, punkte: 0 } }, reihenfolge: [hostPid],
@@ -53,7 +53,7 @@
         const name = String(m.name || "").trim().slice(0, 20) || "Gast";
         if (!s.spieler[pid]) { s.spieler[pid] = { name, punkte: 0 }; s.reihenfolge.push(pid); }
         else s.spieler[pid].name = name;
-        if (m.t === "hallo" && m.runde === s.runde && Array.isArray(m.werte) && (s.phase === "spielen" || s.phase === "stopp"))
+        if (m.t === "hallo" && m.runde === s.runde && (m.spielNr == null || m.spielNr === (s.spielNr || 1)) && Array.isArray(m.werte) && (s.phase === "spielen" || s.phase === "stopp"))
           s.antworten[pid] = m.werte.slice(0, s.kategorien.length).map(x => String(x || "").slice(0, 80));
         break;
       }
@@ -107,7 +107,9 @@
       case "neustart":
         if (!istHost) return s0;
         for (const p in s.spieler) s.spieler[p].punkte = 0;
-        Object.assign(s, { phase: "lobby", runde: 0, benutzt: [], kategorien: [], buchstabe: null, antworten: {}, bewertung: {}, stopp: null, rest: null, ergebnis: null });
+        // Neue Spielnummer: Antworten werden je Spiel und Runde gespeichert, sonst stünden in Runde 1 die alten Antworten.
+        // Gezogene Buchstaben bleiben gemerkt, damit das neue Spiel nicht mit denselben Buchstaben anfängt.
+        Object.assign(s, { phase: "lobby", runde: 0, spielNr: (s.spielNr || 1) + 1, kategorien: [], buchstabe: null, antworten: {}, bewertung: {}, stopp: null, rest: null, ergebnis: null });
         break;
       default:
         return s0;

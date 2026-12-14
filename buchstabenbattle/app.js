@@ -23,7 +23,7 @@
   let meineWerte = [];
 
   const hostId = ep => PREFIX + code + "-" + ep;
-  const antwKey = () => "slf:antw:" + code + ":" + (S ? S.runde : 0);
+  const antwKey = () => "slf:antw:" + code + ":" + (S ? (S.spielNr || 1) + "." + S.runde : 0);   // je Spiel und Runde
   const link = () => location.origin + location.pathname + "?raum=" + code;
   const leer = () => (S && S.kategorien && S.kategorien.length ? S.kategorien : Array(L.ANZAHL || 5).fill("")).map(() => "");
 
@@ -72,7 +72,7 @@
   window.SPIELEABEND_NAME = n => {
     name = n;
     if (rolle === "host" && S && S.spieler && S.spieler[PID]) { S.spieler[PID].name = n; geaendert(); }
-    else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name, runde: S ? S.runde : 0, werte: meineWerte }); } catch (e) {} }
+    else if (hostConn && hostConn.open) { try { hostConn.send({ t: "hallo", pid: PID, name, runde: S ? S.runde : 0, spielNr: S ? S.spielNr || 1 : 1, werte: meineWerte }); } catch (e) {} }
   };
   function geaendert() {
     S.online = [PID].concat([...conns.keys()]);
@@ -106,13 +106,13 @@
     c.on("open", () => {
       if (t !== token) { try { c.close(); } catch (e) {} return; }
       hostConn = c; versuch = 0; verbunden = true; offlineSeit = null; fehlerText = "";
-      c.send({ t: "hallo", pid: PID, name, runde: S ? S.runde : 0, werte: meineWerte });
+      c.send({ t: "hallo", pid: PID, name, runde: S ? S.runde : 0, spielNr: S ? S.spielNr || 1 : 1, werte: meineWerte });
       render();
     });
     c.on("data", m => {
       if (!m || m.t !== "zustand") return;
       const alt = S; S = m.s; ls.set("slf:kopie:" + code, S);
-      if (!alt || alt.runde !== S.runde) meineWerte = ls.get(antwKey()) || leer();
+      if (!alt || alt.runde !== S.runde || alt.spielNr !== S.spielNr) meineWerte = ls.get(antwKey()) || leer();
       render();
     });
     c.on("close", () => { if (hostConn === c) { hostConn = null; verloren(); } });
@@ -193,7 +193,7 @@
   }
   let werteRunde = null;
   function render() {
-    if (S && S.runde !== werteRunde) { werteRunde = S.runde; meineWerte = ls.get(antwKey()) || leer(); }
+    if (S && antwKey() !== werteRunde) { werteRunde = antwKey(); meineWerte = ls.get(antwKey()) || leer(); }
     const s = sig();
     if (s !== letzteSig) { letzteSig = s; baue(); }
     aktualisiere();
