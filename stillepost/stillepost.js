@@ -8,7 +8,7 @@
   const DICKE = { 1: 5, 2: 12, 3: 28 };
   const farbWert = f => typeof f === "string" ? f : (FARBEN[f] || FARBEN[0]);
   // Malzustand, der ein Neuzeichnen der Seite übersteht
-  let malFarbe = MALHILFE.STANDARD, malDicke = 2, ansicht = { key: "", z: 1, x: 0, y: 0 };
+  let malFarbe = MALHILFE.STANDARD, malDicke = 2;
   const VORSCHLAEGE = ["Ein Pinguin verschläft seine eigene Hochzeit", "Oma gewinnt ein Rap-Battle", "Ein Hai macht Yoga am Strand",
     "Der Döner fliegt ins All", "Zwei Tauben streiten sich um ein Croissant", "Ein Einhorn steht im Stau",
     "Mein Mitbewohner kocht Nudeln in der Kaffeemaschine", "Ein Vampir beim Zahnarzt", "Ein Hund macht die Steuererklärung",
@@ -271,72 +271,37 @@
   function malen(box) {
     const cv = leinwand(box), ctx = cv.getContext("2d");
     cv.className = "malen";
-    const breite = parseFloat(cv.style.width), hoehe = parseFloat(cv.style.height), dpr = Math.min(2, window.devicePixelRatio || 1);
     let aktuell = null;
     const punkte = () => entwurf.striche.reduce((a, s) => a + s.p.length / 2, 0);
     const neu = () => zeichne(ctx, cv.width, cv.height, entwurf.striche);
-    // Zoom: zwei Finger auf der Fläche verschieben und vergrößern, ein Finger malt
-    const key = entwurf.nr + ":" + entwurf.schritt;
-    if (ansicht.key !== key) ansicht = { key, z: 1, x: 0, y: 0 };
-    const zz = document.getElementById("zoomzurueck");
-    const zeigen = () => {
-      cv.style.transform = `translate(${ansicht.x}px,${ansicht.y}px) scale(${ansicht.z})`;
-      if (zz) zz.hidden = ansicht.z <= 1.01;
-    };
-    const schaerfen = () => {                  // nach dem Zoomen in passender Auflösung neu zeichnen
-      const f = Math.min(4, dpr * ansicht.z), w = Math.round(breite * f), h = Math.round(hoehe * f);
-      if (cv.width !== w) { cv.width = w; cv.height = h; neu(); }
-    };
-    cv.style.transformOrigin = "0 0"; zeigen(); schaerfen(); neu();
-    if (zz) zz.onclick = () => { ansicht.z = 1; ansicht.x = 0; ansicht.y = 0; zeigen(); schaerfen(); };
-    const finger = new Map(); let zwick = null, gesperrt = false;
-    const mitte = () => { const [a, b] = [...finger.values()], r = box.getBoundingClientRect(); return { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+    // Zoom (malhilfe.js): zwei Finger vergrößern und verschieben, ein Finger malt; „Ganzes Bild“ oben rechts
     const pos = ev => { const r = cv.getBoundingClientRect(); return [Math.round((ev.clientX - r.left) / r.width * 1000), Math.round((ev.clientY - r.top) / r.height * 750)]; };
-    box.addEventListener("gesturestart", ev => ev.preventDefault());
+    neu();
+    const zm = MALHILFE.zoom(box, cv, { key: "sp-mal-" + entwurf.nr + ":" + entwurf.schritt, malen: true, neu, abbrechen: () => {
+      if (!aktuell) return;
+      if (aktuell.p.length <= 16 && entwurf.striche[entwurf.striche.length - 1] === aktuell) entwurf.striche.pop();
+      aktuell = null; entwurfSpeichern(); neu(); aktualisiere();
+    } });
     cv.addEventListener("pointerdown", ev => {
       ev.preventDefault();
-      finger.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (finger.size === 2) {                 // zweiter Finger: Malen abbrechen, Zoomen beginnen
-        if (aktuell) {
-          if (aktuell.p.length <= 16 && entwurf.striche[entwurf.striche.length - 1] === aktuell) entwurf.striche.pop();
-          aktuell = null; entwurfSpeichern(); neu(); aktualisiere();
-        }
-        const m = mitte(); zwick = { m, z: ansicht.z, x: ansicht.x, y: ansicht.y }; gesperrt = true;
-        return;
-      }
-      if (finger.size > 2 || gesperrt) return;
+      if (aktuell && ev.isPrimary) { delete aktuell.id; aktuell = null; entwurfSpeichern(); }   // Strich, dessen Loslassen verloren ging
+      if (zm.gesperrt() || aktuell) return;
       if (punkte() >= P.MAX_PUNKTE) { voll(); return; }
       try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
       aktuell = { f: malFarbe, d: malDicke, p: pos(ev), id: ev.pointerId }; entwurf.striche.push(aktuell); neu();
     });
     cv.addEventListener("pointermove", ev => {
-      if (finger.has(ev.pointerId)) finger.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (zwick && finger.size >= 2) {
-        ev.preventDefault();
-        const m = mitte(), z = Math.max(1, Math.min(4, zwick.z * m.d / zwick.m.d));
-        const cx = (zwick.m.x - zwick.x) / zwick.z, cy = (zwick.m.y - zwick.y) / zwick.z;   // Punkt unter den Fingern bleibt dort
-        ansicht.z = z;
-        ansicht.x = Math.min(0, Math.max(breite - breite * z, m.x - cx * z));
-        ansicht.y = Math.min(0, Math.max(hoehe - hoehe * z, m.y - cy * z));
-        zeigen(); return;
-      }
-      if (!aktuell || ev.pointerId !== aktuell.id) return; ev.preventDefault();
+      if (!aktuell || ev.pointerId !== aktuell.id || zm.gesperrt()) return; ev.preventDefault();
       const [x, y] = pos(ev), n = aktuell.p.length;
-      if (Math.hypot(x - aktuell.p[n - 2], y - aktuell.p[n - 1]) < 4 / ansicht.z) return;
-      if (punkte() >= P.MAX_PUNKTE) { voll(); aktuell = null; return; }
+      if (Math.hypot(x - aktuell.p[n - 2], y - aktuell.p[n - 1]) < 4 / zm.z) return;
+      if (punkte() >= P.MAX_PUNKTE) { voll(); return; }
       aktuell.p.push(Math.max(0, Math.min(1000, x)), Math.max(0, Math.min(750, y)));
       const sx = cv.width / 1000, sy = cv.height / 750;
       ctx.strokeStyle = farbWert(aktuell.f); ctx.lineWidth = DICKE[aktuell.d] * sx; ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.beginPath(); ctx.moveTo(aktuell.p[n - 2] * sx, aktuell.p[n - 1] * sy); ctx.lineTo(aktuell.p[n] * sx, aktuell.p[n + 1] * sy); ctx.stroke();
     });
-    const ende = ev => {
-      finger.delete(ev.pointerId);
-      if (zwick && finger.size < 2) { zwick = null; schaerfen(); }
-      if (!finger.size) gesperrt = false;
-      if (aktuell && ev.pointerId === aktuell.id) { delete aktuell.id; aktuell = null; entwurfSpeichern(); aktualisiere(); }
-    };
-    cv.addEventListener("pointerup", ende); cv.addEventListener("pointercancel", ende);
-    cv.addEventListener("pointerleave", ev => { if (!aktuell || ev.pointerId === aktuell.id) ende(ev); });
+    const ende = ev => { if (aktuell && ev.pointerId === aktuell.id) { delete aktuell.id; aktuell = null; entwurfSpeichern(); aktualisiere(); } };
+    cv.addEventListener("pointerup", ende); cv.addEventListener("pointercancel", ende); cv.addEventListener("lostpointercapture", ende);
     const voll = () => { const h = document.getElementById("voll"); if (h) h.hidden = false; };
     MALHILFE.farbenBinden(f => { malFarbe = f; });
     document.querySelectorAll("[data-dicke]").forEach(b => b.onclick = () => { malDicke = +b.dataset.dicke; document.querySelectorAll("[data-dicke]").forEach(x => x.classList.toggle("an", x === b)); });
@@ -462,7 +427,7 @@
     } else if (a.typ === "bild") {
       h += `<div class="karte"><p class="etikett">Male das</p>${!vorher ? `<p class="leise" id="vorlage-fehlt">Lädt …</p>` : vorher.leer ? `<h2>Hier fehlt etwas. Mal, was du willst!</h2>` : `<h2 class="zitat">„${esc(vorher.text)}“</h2>`}</div>
         <div class="malbox" id="malbox"></div>
-        <p class="leise klein zoomhinweis">Mit zwei Fingern heranzoomen und verschieben. <button class="klein" id="zoomzurueck" hidden>Ganzes Bild</button></p>
+        <p class="leise klein zoomhinweis">Mit zwei Fingern heranzoomen und verschieben.</p>
         ${MALHILFE.farbKnoepfe(malFarbe)}
         <div class="werkzeug">${[1, 2, 3].map(d => `<button class="klein ${d === malDicke ? "an" : ""}" data-dicke="${d}">${["Fein", "Mittel", "Dick"][d - 1]}</button>`).join("")}
           <button class="klein" id="rueckgaengig">Rückgängig</button><button class="klein" id="loeschen">Alles löschen</button></div>

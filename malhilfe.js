@@ -69,9 +69,14 @@
       const [p, q] = [...finger.values()], r = box.getBoundingClientRect();
       return { x: (p.x + q.x) / 2 - r.left, y: (p.y + q.y) / 2 - r.top, d: Math.hypot(p.x - q.x, p.y - q.y) || 1 };
     };
+    const zuruecksetzen = () => { finger.clear(); if (zwick) { zwick = null; schaerfen(); } schieben = null; gesperrt = false; };
     box.addEventListener("gesturestart", ev => ev.preventDefault());
     cv.addEventListener("pointerdown", ev => {
       if (ev.pointerType === "mouse") return;
+      // Erster Finger einer neuen Berührung: Reste von Fingern, deren Loslassen verloren ging, wegräumen.
+      // (Sonst zählt jeder neue Finger als „zweiter“, man kann nicht mehr malen und das Zoomen springt.)
+      if (ev.isPrimary) zuruecksetzen();
+      try { cv.setPointerCapture(ev.pointerId); } catch (e) {}   // Loslassen auch außerhalb der Fläche mitbekommen
       finger.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (finger.size === 2) {
         ev.preventDefault();
@@ -88,7 +93,7 @@
         ev.preventDefault();
         const m = mitte(), z = Math.max(1, Math.min(4, zwick.z * m.d / zwick.m.d));
         const cx = (zwick.m.x - zwick.x) / zwick.z, cy = (zwick.m.y - zwick.y) / zwick.z;   // Punkt unter den Fingern bleibt dort
-        a.z = z; a.x = m.x - cx * z; a.y = m.y - cy * z; begrenzen(); zeigen();
+        a.z = z < 1.08 ? 1 : z; a.x = m.x - cx * a.z; a.y = m.y - cy * a.z; begrenzen(); zeigen();   // knapp über 1: einrasten
       } else if (schieben && finger.size === 1) {
         ev.preventDefault();
         const dx = ev.clientX - schieben.sx, dy = ev.clientY - schieben.sy;
@@ -102,9 +107,53 @@
       if (zwick && finger.size < 2) { zwick = null; schaerfen(); }
       if (!finger.size) { gesperrt = false; schieben = null; }
     };
-    cv.addEventListener("pointerup", ende); cv.addEventListener("pointercancel", ende);
+    cv.addEventListener("pointerup", ende); cv.addEventListener("pointercancel", ende); cv.addEventListener("lostpointercapture", ende);
+    // Doppeltipp mit zwei Fingern: zurück zum ganzen Bild
+    let zweiTipp = 0;
+    cv.addEventListener("touchend", ev => {
+      if (ev.touches.length || ev.changedTouches.length < 2 || a.z <= 1.01) return;
+      const t = Date.now(); if (t - zweiTipp < 400) { knopf.onclick(ev); zweiTipp = 0; } else zweiTipp = t;
+    });
+    document.addEventListener("visibilitychange", zuruecksetzen);
+    window.addEventListener("blur", zuruecksetzen);
+    seitenzoomSperre();
     zeigen(); schaerfen();
     return { gesperrt: () => gesperrt || finger.size > 1, get z() { return a.z; } };
+  }
+
+  // Seitenzoom: Liegt beim Zoomen ein Finger auf der Malfläche und einer daneben, vergrößert der Browser die ganze Seite.
+  // Danach füllt die Fläche den Bildschirm, nimmt jede Geste selbst und man kommt nicht mehr heraus. Darum: Solange
+  // eine Mal- oder Bildfläche zu sehen ist, wird die Seite nicht mit zwei Fingern gezoomt. Ist sie doch vergrößert
+  // (älteres Handy, Doppeltipp …), erscheint unten „Seite zurücksetzen“.
+  let sperreDa = false;
+  function seitenzoomSperre() {
+    if (sperreDa) return; sperreDa = true;
+    const aktiv = () => !!document.querySelector(".zoombar");
+    document.addEventListener("gesturestart", ev => { if (aktiv()) ev.preventDefault(); });
+    document.addEventListener("touchmove", ev => { if (ev.touches.length > 1 && aktiv() && ev.cancelable) ev.preventDefault(); }, { passive: false });
+    const vv = window.visualViewport; if (!vv) return;
+    const knopf = document.createElement("button");
+    knopf.type = "button"; knopf.className = "seitezurueck"; knopf.textContent = "Seite zurücksetzen"; knopf.hidden = true;
+    const css = document.createElement("style");
+    css.textContent = `.seitezurueck{position:fixed;left:0;top:0;transform-origin:0 0;z-index:2147483000;appearance:none;border:0;border-radius:999px;padding:10px 18px;font:700 .95rem system-ui,sans-serif;white-space:nowrap;background:#16161D;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer}.seitezurueck[hidden]{display:none}`;
+    document.head.appendChild(css); document.body.appendChild(knopf);
+    const meta = document.querySelector('meta[name="viewport"]');
+    knopf.onclick = () => {
+      if (meta) {                                  // Trick: kurz „maximum-scale=1“ setzt den Zoom zurück
+        const alt = meta.getAttribute("content");
+        meta.setAttribute("content", alt.replace(/,?\s*maximum-scale=[^,]*/g, "") + ",maximum-scale=1");
+        setTimeout(() => meta.setAttribute("content", alt), 400);
+      }
+      window.scrollTo(0, window.scrollY);
+      setTimeout(pruefen, 500);
+    };
+    // Der Knopf sitzt unten mittig im sichtbaren Ausschnitt und bleibt trotz Seitenzoom gleich groß
+    function pruefen() {
+      const gross = vv.scale > 1.05 && aktiv();
+      knopf.hidden = !gross;
+      if (gross) knopf.style.transform = `translate(${vv.offsetLeft + vv.width / 2}px,${vv.offsetTop + vv.height - 16 / vv.scale}px) scale(${1 / vv.scale}) translate(-50%,-100%)`;
+    }
+    vv.addEventListener("resize", pruefen); vv.addEventListener("scroll", pruefen);
   }
 
   window.MALHILFE = { FARBEN, STANDARD, farbKnoepfe, farbenBinden, zoom };

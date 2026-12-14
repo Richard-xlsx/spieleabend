@@ -296,6 +296,7 @@
     } });
     cv.addEventListener("pointerdown", ev => {
       ev.preventDefault();
+      if (aktuell && ev.isPrimary) { delete aktuell.id; aktuell = null; schmutzig = true; }   // Strich, dessen Loslassen verloren ging
       if (zm.gesperrt() || aktuell || !ichZeichne()) return;
       if (punkte() >= WV.MAX_PUNKTE) { toast("Das Bild ist voll. Rückgängig macht wieder Platz."); return; }
       try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
