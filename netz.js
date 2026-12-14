@@ -63,21 +63,31 @@ window.SPIELEABEND_WARTEN = 12000;
 // WebRTC oft lange nicht und hält die tote Verbindung für offen. Darum schicken beide Seiten alle 4 Sekunden ein
 // kleines Lebenszeichen; kommt 15 Sekunden lang gar nichts, wird die Verbindung geschlossen, und das Spiel
 // verbindet sich wie bei jedem Abbruch neu. Die Lebenszeichen erreichen die Spiele selbst nicht.
+//
+// Aufwachen (Handy entsperrt, zurück aus WhatsApp, Netz wieder da): Jede Verbindung fragt einmal nach („bist du da?“),
+// die Gegenseite antwortet sofort. Kommt binnen 5 Sekunden nichts, ist die Leitung tot und wird geschlossen, statt
+// 15 Sekunden zu warten. Außerdem klopft jeder Peer wieder beim Vermittlungsserver an, falls er dort rausgeflogen ist
+// (sonst findet niemand mehr den Raum des Spielleiters). Das prüft ein Takt auch zwischendurch.
 (function () {
   if (typeof Peer === "undefined" || Peer.__puls) return;
   Peer.__puls = true;
-  const TAKT = 4000, STILLE = 15000;
+  const TAKT = 4000, STILLE = 15000, ANTWORT = 5000;
+  const peers = new Set(), leitungen = new Set();
   function puls(c) {
     if (!c || c.__puls) return c; c.__puls = true;
     let zuletzt = Date.now(), timer = null;
     const emit = c.emit;
     c.emit = function (ev, d) {
-      if (ev === "data") { zuletzt = Date.now(); if (d && d.__puls) return true; }
+      if (ev === "data") {
+        zuletzt = Date.now();
+        if (d && d.__puls) { if (d.f && c.open) { try { c.send({ __puls: 1 }); } catch (e) {} } return true; }
+      }
       if (ev === "open") { zuletzt = Date.now(); starten(); }
-      if (ev === "close" || ev === "error") { clearInterval(timer); timer = null; }
+      if (ev === "close" || ev === "error") { clearInterval(timer); timer = null; if (ev === "close") leitungen.delete(c); }
       return emit.apply(this, arguments);
     };
     function starten() {
+      leitungen.add(c);
       if (timer) return;
       timer = setInterval(() => {
         if (!c.open) return;
@@ -85,13 +95,36 @@ window.SPIELEABEND_WARTEN = 12000;
         try { c.send({ __puls: 1 }); } catch (e) {}
       }, TAKT);
     }
-    // Rückkehr aus dem Hintergrund: eingefrorene Zeit nicht als Stille werten, erst neu messen
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") zuletzt = Math.max(zuletzt, Date.now() - TAKT); });
+    c.__pruefen = () => {
+      if (!c.open) return;
+      const seit = Date.now();
+      zuletzt = Math.max(zuletzt, seit - TAKT);          // eingefrorene Zeit nicht als Stille werten
+      try { c.send({ __puls: 1, f: 1 }); } catch (e) {}
+      setTimeout(() => { if (c.open && zuletzt < seit) { try { c.close(); } catch (e) {} } }, ANTWORT);
+    };
     if (c.open) starten();
     return c;
   }
+  function anklopfen() {
+    for (const p of peers) {
+      if (p.destroyed) { peers.delete(p); continue; }
+      if (p.disconnected) { try { p.reconnect(); } catch (e) {} }
+    }
+  }
+  let letztesAufwachen = 0;
+  function aufwachen() {
+    if (Date.now() - letztesAufwachen < 1500) return;
+    letztesAufwachen = Date.now();
+    anklopfen();
+    for (const c of leitungen) { try { c.__pruefen(); } catch (e) {} }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") aufwachen(); });
+  window.addEventListener("pageshow", e => { if (e.persisted) aufwachen(); });
+  window.addEventListener("online", aufwachen);
+  setInterval(() => { if (document.visibilityState === "visible") anklopfen(); }, 5000);
+  window.SPIELEABEND_AUFWACHEN = aufwachen;
   const verbinden = Peer.prototype.connect;
-  Peer.prototype.connect = function () { return puls(verbinden.apply(this, arguments)); };
+  Peer.prototype.connect = function () { peers.add(this); return puls(verbinden.apply(this, arguments)); };
   const emitPeer = Peer.prototype.emit;
-  Peer.prototype.emit = function (ev, c) { if (ev === "connection") puls(c); return emitPeer.apply(this, arguments); };
+  Peer.prototype.emit = function (ev, c) { peers.add(this); if (ev === "connection") puls(c); return emitPeer.apply(this, arguments); };
 })();

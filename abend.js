@@ -120,8 +120,6 @@
     verbunden = false;
     const p = peer = new Peer(PREFIX + code, window.SPIELEABEND_PEER ? window.SPIELEABEND_PEER() : { debug: 0 });
     p.on("open", () => { if (p !== peer) return; verbunden = true; senden(); });
-    clearInterval(oeffneLeiter.puls);
-    oeffneLeiter.puls = setInterval(() => { if (p === peer) anAlle({ t: "puls" }); }, 4000);   // Lebenszeichen: Mitspieler merken so, wenn die Leitung tot ist
     p.on("connection", c => {
       c.on("data", m => {
         if (!m || !m.pid) return;
@@ -168,14 +166,12 @@
     const c = peer.connect(PREFIX + code, { serialization: "json", reliable: true });
     c.on("open", () => {
       if (t !== token) { try { c.close(); } catch (e) {} return; }
-      hostConn = c; verbunden = true; zuletzt = Date.now();
+      hostConn = c; verbunden = true;
       c.send({ t: "hallo", pid: PID, name: A.name() });
       melden();
     });
     c.on("data", m => {
       if (!m) return;
-      zuletzt = Date.now();
-      if (m.t === "puls") { pulsGesehen = true; return; }
       if (m.t === "stand") {
         const vorher = stand;
         stand = m.s;
@@ -193,28 +189,17 @@
     retry = setTimeout(() => { if (t === token && hostConn !== c) { try { c.close(); } catch (e) {} nochmal(); } }, window.SPIELEABEND_WARTEN || 12000);
   }
   function nochmal(sofort) { token++; clearTimeout(retry); retry = setTimeout(verbinde, sofort ? 50 : 2500); }
-  // Tote Leitung erkennen: Handy war gesperrt oder in einer anderen App (WhatsApp …). Dann sofort neu verbinden,
-  // statt zu warten, bis das Handy es selbst merkt. Erst aktiv, wenn der Abendleiter Lebenszeichen schickt (neue Version).
-  let zuletzt = 0, pulsGesehen = false;
-  function frisch(warum) {
+  // Zurück aus dem Hintergrund (Handy gesperrt, WhatsApp …): sofort wieder anklopfen statt auf den nächsten Versuch zu warten.
+  // Tote Leitungen erkennt netz.js (Herzschlag und Rückfrage beim Aufwachen) und schließt sie; dann greift „close“ oben.
+  function frisch() {
     if (!code || beendet) return;
-    if (leiter) {
-      if (!peer || peer.destroyed) oeffneLeiter();
-      else if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} }
-      return;
-    }
+    if (leiter) { if (!peer || peer.destroyed) oeffneLeiter(); return; }
     if (!peer || peer.destroyed) { oeffneGast(); return; }
-    if (peer.disconnected) { try { peer.reconnect(); } catch (e) {} return; }   // „open“ ruft danach verbinde()
-    const still = Date.now() - zuletzt;
-    if (warum === "puls" && !hostConn) return;                               // Verbindungsversuch läuft schon
-    if (hostConn && hostConn.open && (still < (warum === "sichtbar" ? 6000 : 13000) || (!pulsGesehen && warum !== "sichtbar"))) return;
-    if (hostConn) { const alt = hostConn; hostConn = null; verbunden = false; try { alt.close(); } catch (e) {} melden(); }
-    nochmal(true);
+    if (!hostConn && peer.open) nochmal(true);
   }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(() => frisch("sichtbar"), 300); });
-  window.addEventListener("pageshow", e => { if (e.persisted) frisch("sichtbar"); });
-  window.addEventListener("online", () => frisch("sichtbar"));
-  setInterval(() => { if (document.visibilityState === "visible") frisch("puls"); }, 3000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(frisch, 300); });
+  window.addEventListener("pageshow", e => { if (e.persisted) frisch(); });
+  window.addEventListener("online", frisch);
   // Dorthin springen, wo der Abendleiter gerade ist
   function folgen() {
     if (!stand || leiter) return;
